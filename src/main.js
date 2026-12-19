@@ -24,11 +24,29 @@ const IS_WIN = process.platform === 'win32';
 const IS_LINUX = process.platform === 'linux';
 // Dentro do Flatpak quem cuida das atualizações é o Flathub, e o acesso ao sistema passa por portais.
 const IS_FLATPAK = IS_LINUX && (!!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info'));
+// Comando do app dentro do Flatpak (em /app/bin), usado pelo portal para iniciar com a sessão.
+const FLATPAK_COMMAND = 'zapwin';
 // No Linux o atualizador só sabe substituir o arquivo AppImage.
 const CAN_AUTO_UPDATE = app.isPackaged && (IS_WIN || (IS_LINUX && !IS_FLATPAK && !!process.env.APPIMAGE));
 const RELEASES_URL = 'https://github.com/alanrigoni/zap-win/releases/latest';
 
 if (IS_WIN) app.setAppUserModelId(APP_ID);
+// No Flatpak o arquivo .desktop tem o nome do ID do Flatpak (ex.: io.github.alanrigoni.ZapWin.desktop).
+// O Electron usa esse nome como app_id no Wayland, WM_CLASS no X11 e identidade nos portais;
+// se não bater, o ícone da janela, o contador no lançador e os portais deixam de funcionar.
+if (IS_FLATPAK) {
+  const id = flatpakId();
+  if (id) app.setDesktopName(`${id}.desktop`);
+}
+
+function flatpakId() {
+  if (process.env.FLATPAK_ID) return process.env.FLATPAK_ID;
+  try {
+    return /^name=(.+)$/m.exec(fs.readFileSync('/.flatpak-info', 'utf8'))?.[1].trim() || null;
+  } catch {
+    return null;
+  }
+}
 // O WhatsApp Web recusa navegadores que ele não reconhece, então nos apresentamos como um Chrome comum.
 app.userAgentFallback = app.userAgentFallback.replace(/\s(Electron|zapwin)\/\S+/gi, '');
 
@@ -56,7 +74,8 @@ function defaultConfig() {
   return {
     accounts: [{ id: newId(), name: 'Principal', color: PALETTE[0] }],
     activeId: null,
-    settings: { closeToTray: true, startHidden: false, notifications: true },
+    // autostart só é usado no Flatpak, onde o portal não informa o estado atual.
+    settings: { closeToTray: true, startHidden: false, notifications: true, autostart: false },
     zoom: {},
     window: null,
   };
@@ -437,13 +456,13 @@ function sendState() {
 
 // ---------- Iniciar com o sistema ----------
 
-// No Flatpak isso precisa passar pelo portal Background; fica para o pacote do Flathub.
-const canAutoStart = () => IS_WIN || (IS_LINUX && !IS_FLATPAK);
+const canAutoStart = () => IS_WIN || IS_LINUX;
 const autostartFile = () => path.join(
   process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'zapwin.desktop');
 
 function getAutoStart() {
   if (IS_WIN) return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  if (IS_FLATPAK) return !!config.settings.autostart;
   try {
     return !/^Hidden\s*=\s*true/mi.test(fs.readFileSync(autostartFile(), 'utf8'));
   } catch {
@@ -454,6 +473,10 @@ function getAutoStart() {
 function setAutoStart(on) {
   if (IS_WIN) {
     app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+    return;
+  }
+  if (IS_FLATPAK) {
+    setFlatpakAutoStart(on);
     return;
   }
   const file = autostartFile();
@@ -478,6 +501,30 @@ function setAutoStart(on) {
   } catch (err) {
     console.error('Falha ao configurar início com o sistema:', err);
   }
+}
+
+// Dentro do Flatpak o pedido vai para o portal Background, que pode perguntar ao usuário.
+async function setFlatpakAutoStart(on) {
+  try {
+    const registered = await require('./portal').requestAutostart({
+      enable: on,
+      commandline: [FLATPAK_COMMAND, '--hidden'],
+      reason: 'Abrir o ZapWin minimizado na bandeja ao entrar na sessão',
+    });
+    config.settings.autostart = registered;
+    if (on && !registered) throw new Error('O sistema não registrou o início automático.');
+  } catch (err) {
+    // O estado salvo continua o mesmo: não dá para saber o que o portal chegou a registrar.
+    console.error('Falha ao configurar início com o sistema:', err);
+    message({
+      type: 'warning',
+      title: 'Iniciar com o sistema',
+      message: on ? 'Não foi possível ativar o início com o sistema.' : 'Não foi possível desativar o início com o sistema.',
+      detail: String(err?.message || err),
+    });
+  }
+  saveConfig();
+  rebuildMenus();
 }
 
 // ---------- Menus ----------
