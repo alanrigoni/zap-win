@@ -1,4 +1,4 @@
-# Gera o instalador e publica uma release no GitHub quando uma tag "v*" é enviada.
+# Gera os instaladores (Windows e Linux) e publica uma release no GitHub quando uma tag "v*" é enviada.
 # Exemplo: altere "version" no package.json para 1.0.1, faça commit e rode
 #   git tag v1.0.1 && git push origin main --tags
 name: Release
@@ -13,7 +13,15 @@ permissions:
 
 jobs:
   release:
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            script: release
+          - os: ubuntu-latest
+            script: release:linux
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
 
@@ -33,7 +41,11 @@ jobs:
 
       - run: npm ci
 
+      - name: Instalar ferramentas de empacotamento Linux
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y rpm libarchive-tools
+
       - name: Gerar instalador e publicar release
-        run: npm run release
+        run: npm run ${{ matrix.script }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}

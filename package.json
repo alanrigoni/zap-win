@@ -2,7 +2,7 @@
   "name": "zapwin",
   "productName": "ZapWin",
   "version": "1.0.0",
-  "description": "Cliente do WhatsApp Web para Windows, inspirado no ZapZap",
+  "description": "Cliente não oficial do WhatsApp Web para Windows e Linux, inspirado no ZapZap",
   "main": "src/main.js",
   "author": "Alan Rigoni",
   "license": "MIT",
@@ -16,7 +16,9 @@
     "icon": "node scripts/make-icon.js",
     "pack": "electron-builder --win dir",
     "dist": "electron-builder --win nsis --publish never",
-    "release": "electron-builder --win nsis --publish always"
+    "dist:linux": "electron-builder --linux AppImage deb rpm --publish never",
+    "release": "electron-builder --win nsis --publish always",
+    "release:linux": "electron-builder --linux AppImage deb rpm --publish always"
   },
   "build": {
     "appId": "com.alanrigoni.zapwin",
@@ -58,6 +60,36 @@
       "shortcutName": "ZapWin",
       "runAfterFinish": true,
       "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [
+        "AppImage",
+        "deb",
+        "rpm"
+      ],
+      "icon": "build/icon.png",
+      "executableName": "zapwin",
+      "artifactName": "${productName}-${version}-${arch}.${ext}",
+      "category": "Network;InstantMessaging;Chat",
+      "synopsis": "Cliente não oficial do WhatsApp Web",
+      "maintainer": "Alan Rigoni",
+      "desktop": {
+        "entry": {
+          "Name": "ZapWin",
+          "GenericName": "Mensagens",
+          "Comment": "Cliente não oficial do WhatsApp Web",
+          "Keywords": "whatsapp;chat;mensagens;messenger;"
+        }
+      }
+    },
+    "deb": {
+      "depends": [
+        "libnotify4",
+        "libxtst6",
+        "libnss3",
+        "libsecret-1-0",
+        "libayatana-appindicator3-1 | libappindicator3-1"
+      ]
     }
   },
   "devDependencies": {
@@ -66,5 +98,7 @@
   },
   "dependencies": {
     "electron-updater": "^6.8.11"
-  }
+  },
+  "homepage": "https://github.com/alanrigoni/zap-win",
+  "desktopName": "zapwin.desktop"
 }

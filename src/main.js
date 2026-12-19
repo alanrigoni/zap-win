@@ -7,6 +7,7 @@ const { autoUpdater } = require('electron-updater');
 const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
+const os = require('node:os');
 
 const APP_ID = 'com.alanrigoni.zapwin';
 const WA_URL = 'https://web.whatsapp.com/';
@@ -19,7 +20,15 @@ const PERMISSIONS = new Set([
   'persistent-storage', 'background-sync', 'screen-wake-lock',
 ]);
 
-app.setAppUserModelId(APP_ID);
+const IS_WIN = process.platform === 'win32';
+const IS_LINUX = process.platform === 'linux';
+// Dentro do Flatpak quem cuida das atualizações é o Flathub, e o acesso ao sistema passa por portais.
+const IS_FLATPAK = IS_LINUX && (!!process.env.FLATPAK_ID || fs.existsSync('/.flatpak-info'));
+// No Linux o atualizador só sabe substituir o arquivo AppImage.
+const CAN_AUTO_UPDATE = app.isPackaged && (IS_WIN || (IS_LINUX && !IS_FLATPAK && !!process.env.APPIMAGE));
+const RELEASES_URL = 'https://github.com/alanrigoni/zap-win/releases/latest';
+
+if (IS_WIN) app.setAppUserModelId(APP_ID);
 // O WhatsApp Web recusa navegadores que ele não reconhece, então nos apresentamos como um Chrome comum.
 app.userAgentFallback = app.userAgentFallback.replace(/\s(Electron|zapwin)\/\S+/gi, '');
 
@@ -426,6 +435,51 @@ function sendState() {
   if (win && !win.isDestroyed()) win.webContents.send('state', stateSnapshot());
 }
 
+// ---------- Iniciar com o sistema ----------
+
+// No Flatpak isso precisa passar pelo portal Background; fica para o pacote do Flathub.
+const canAutoStart = () => IS_WIN || (IS_LINUX && !IS_FLATPAK);
+const autostartFile = () => path.join(
+  process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'zapwin.desktop');
+
+function getAutoStart() {
+  if (IS_WIN) return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+  try {
+    return !/^Hidden\s*=\s*true/mi.test(fs.readFileSync(autostartFile(), 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+function setAutoStart(on) {
+  if (IS_WIN) {
+    app.setLoginItemSettings({ openAtLogin: on, args: ['--hidden'] });
+    return;
+  }
+  const file = autostartFile();
+  try {
+    if (!on) {
+      fs.rmSync(file, { force: true });
+      return;
+    }
+    // No AppImage, process.execPath aponta para uma montagem temporária; o arquivo real está em APPIMAGE.
+    const exe = (process.env.APPIMAGE || process.execPath).replace(/(["\\`$])/g, '\\$1');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, [
+      '[Desktop Entry]',
+      'Type=Application',
+      'Name=ZapWin',
+      `Exec="${exe}" --hidden`,
+      'Icon=zapwin',
+      'Terminal=false',
+      'X-GNOME-Autostart-enabled=true',
+      '',
+    ].join('\n'));
+  } catch (err) {
+    console.error('Falha ao configurar início com o sistema:', err);
+  }
+}
+
 // ---------- Menus ----------
 
 function accountLabel(a) {
@@ -439,18 +493,17 @@ function settingsItems() {
     saveConfig();
     rebuildMenus();
   };
-  const login = app.getLoginItemSettings({ args: ['--hidden'] });
   return [
-    {
-      label: 'Iniciar com o Windows (na bandeja)',
+    ...(canAutoStart() ? [{
+      label: `Iniciar com o ${IS_WIN ? 'Windows' : 'sistema'} (na bandeja)`,
       type: 'checkbox',
-      checked: login.openAtLogin,
+      checked: getAutoStart(),
       enabled: app.isPackaged,
       click: (item) => {
-        app.setLoginItemSettings({ openAtLogin: item.checked, args: ['--hidden'] });
+        setAutoStart(item.checked);
         rebuildMenus();
       },
-    },
+    }] : []),
     { label: 'Abrir minimizado na bandeja', type: 'checkbox', checked: config.settings.startHidden, click: toggle('startHidden') },
     { label: 'Fechar para a bandeja', type: 'checkbox', checked: config.settings.closeToTray, click: toggle('closeToTray') },
     { label: 'Mostrar notificações', type: 'checkbox', checked: config.settings.notifications, click: toggle('notifications') },
@@ -491,7 +544,7 @@ function rebuildMenus() {
     },
     { label: '&Contas', submenu: accountItems },
     { label: 'C&onfigurações', submenu: settingsItems() },
-    { label: 'Aj&uda', submenu: [updateMenuItem(), { type: 'separator' }, { label: 'Sobre o ZapWin', click: showAbout }] },
+    { label: 'Aj&uda', submenu: [...updateMenuItems(), { type: 'separator' }, { label: 'Sobre o ZapWin', click: showAbout }] },
   ]));
 
   tray?.setContextMenu(Menu.buildFromTemplate([
@@ -528,7 +581,7 @@ function showSettingsMenu() {
     { type: 'separator' },
     { label: 'Nova conta…', click: () => promptAccount('add') },
     { label: 'Recarregar conta atual', click: reloadActive },
-    updateMenuItem(),
+    ...updateMenuItems(),
     { label: 'Sobre o ZapWin', click: showAbout },
     { type: 'separator' },
     { label: 'Sair', click: quit },
@@ -580,7 +633,7 @@ function showAbout() {
     type: 'info',
     title: 'Sobre o ZapWin',
     message: `ZapWin ${app.getVersion()}`,
-    detail: 'Cliente não oficial do WhatsApp Web para Windows, inspirado no ZapZap.\nNão tem afiliação com o WhatsApp ou a Meta.',
+    detail: 'Cliente não oficial do WhatsApp Web para Windows e Linux, inspirado no ZapZap.\nNão tem afiliação com o WhatsApp ou a Meta.',
     icon: nativeImage.createFromPath(ICON_PATH),
   });
 }
@@ -599,7 +652,7 @@ function message(opts) {
 }
 
 function setupUpdater() {
-  if (!app.isPackaged) return;
+  if (!CAN_AUTO_UPDATE) return;
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;
 
@@ -646,6 +699,10 @@ function checkForUpdates(manual) {
     if (manual) message({ type: 'info', title: 'Atualização', message: 'A atualização automática só funciona na versão instalada.' });
     return;
   }
+  if (!CAN_AUTO_UPDATE) {
+    if (manual) shell.openExternal(RELEASES_URL);
+    return;
+  }
   if (updateReady) {
     if (manual) askToInstall();
     return;
@@ -677,10 +734,14 @@ function installUpdate() {
 }
 
 function updateMenuItem() {
-  return updateReady
-    ? { label: `Reiniciar e atualizar para ${updateReady}`, click: installUpdate }
-    : { label: 'Verificar atualizações…', click: () => checkForUpdates(true) };
+  if (updateReady) return { label: `Reiniciar e atualizar para ${updateReady}`, click: installUpdate };
+  // Pacotes .deb e .rpm não se atualizam sozinhos: o item abre a página de versões.
+  const label = app.isPackaged && !CAN_AUTO_UPDATE ? 'Ver novas versões no GitHub…' : 'Verificar atualizações…';
+  return { label, click: () => checkForUpdates(true) };
 }
+
+// O Flathub entrega as atualizações, então o menu não oferece nenhuma.
+const updateMenuItems = () => (IS_FLATPAK ? [] : [updateMenuItem()]);
 
 // ---------- Bandeja ----------
 
@@ -714,10 +775,15 @@ function registerIpc() {
   ipcMain.on('shell:badges', (e, { overlay, tray: trayImage } = {}) => {
     if (!fromShell(e)) return;
     const total = totalUnread();
-    win.setOverlayIcon(
-      overlay ? nativeImage.createFromDataURL(overlay) : null,
-      overlay ? `${total} mensagens não lidas` : '',
-    );
+    if (IS_WIN) {
+      win.setOverlayIcon(
+        overlay ? nativeImage.createFromDataURL(overlay) : null,
+        overlay ? `${total} mensagens não lidas` : '',
+      );
+    } else {
+      // Contador no ícone do lançador (KDE, Ubuntu Dock, Dash to Dock).
+      app.setBadgeCount(total);
+    }
     if (trayImage) tray?.setImage(nativeImage.createFromDataURL(trayImage));
   });
 

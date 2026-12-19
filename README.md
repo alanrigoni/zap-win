@@ -1,7 +1,8 @@
 # ZapWin
 
-Cliente não oficial do WhatsApp Web para Windows, inspirado no [ZapZap](https://rtosta.com/zapzap/).
-Instala como um programa normal (menu Iniciar, atalho na área de trabalho, desinstalador em "Aplicativos").
+Cliente não oficial do WhatsApp Web para Windows e Linux, inspirado no [ZapZap](https://rtosta.com/zapzap/).
+No Windows instala como um programa normal (menu Iniciar, atalho na área de trabalho, desinstalador em "Aplicativos").
+No Linux há AppImage, `.deb` e `.rpm` nas [releases](https://github.com/alanrigoni/zap-win/releases).
 
 > [!IMPORTANT]
 > **Projeto não oficial.** O ZapWin não tem nenhuma relação com o WhatsApp LLC ou a Meta Platforms, Inc.,
@@ -18,10 +19,17 @@ Instala como um programa normal (menu Iniciar, atalho na área de trabalho, desi
 - Várias contas do WhatsApp lado a lado (barra lateral), cada uma com seus próprios dados
 - Ícone na bandeja: fechar a janela mantém o app rodando; selo vermelho quando há mensagens não lidas
 - Contador de não lidas na barra de tarefas e piscar quando chega mensagem
-- Notificações nativas do Windows; clicar abre a conta certa
-- Iniciar com o Windows (minimizado na bandeja)
+- Notificações nativas do sistema; clicar abre a conta certa
+- Iniciar com o sistema (minimizado na bandeja)
 - Corretor ortográfico em português e inglês, zoom por conta, links abrem no navegador
 - Atualização automática pelas [releases do GitHub](https://github.com/alanrigoni/zap-win/releases)
+  (no Windows e no AppImage; quem usa `.deb` ou `.rpm` instala a versão nova manualmente)
+
+### No Linux
+
+- No GNOME, o ícone na bandeja só aparece com a extensão
+  [AppIndicator](https://extensions.gnome.org/extension/615/appindicator-support/) (o Ubuntu já vem com ela).
+- O contador de não lidas aparece no ícone do lançador no KDE e no Ubuntu Dock / Dash to Dock.
 
 ## Atalhos
 
@@ -44,14 +52,17 @@ Requer Node.js 20+.
 ```sh
 npm install
 npm start          # roda o app
-npm run dist       # gera o instalador em dist/
+npm run dist       # gera o instalador do Windows em dist/
+npm run dist:linux # gera AppImage, .deb e .rpm em dist/ (precisa rodar no Linux)
 npm run icon       # regenera o ícone
 ```
 
 > Se `npm start` abrir sem janela dentro do terminal do VS Code, rode `Remove-Item Env:ELECTRON_RUN_AS_NODE` antes
 > (o VS Code define essa variável e ela faz o Electron rodar como Node puro).
 
-Os dados ficam em `%APPDATA%\ZapWin`.
+Os dados ficam em `%APPDATA%\ZapWin` no Windows e em `~/.config/ZapWin` no Linux.
+
+Para testar os pacotes Linux sem lançar versão, rode o workflow **Build Linux** na aba Actions do GitHub.
 
 ## Publicar uma nova versão
 
@@ -61,7 +72,7 @@ Os dados ficam em `%APPDATA%\ZapWin`.
    git tag v1.0.1
    git push origin main --tags
    ```
-3. O GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) gera o instalador e publica a release.
+3. O GitHub Actions ([.github/workflows/release.yml](.github/workflows/release.yml)) gera os instaladores do Windows e do Linux e publica a release.
    Quem já tem o app instalado recebe a atualização sozinho (verificação ao abrir e a cada 6 horas).
 
 Lembre de atualizar o Electron de tempos em tempos (`npm install electron@latest`) e publicar uma nova versão,
